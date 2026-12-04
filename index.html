@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="de">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Blechverwaltung & Stapelrechner</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#1e3a8a">
+    <link rel="apple-touch-icon" href="icon-512.png">
+    <link rel="icon" type="image/png" href="icon-512.png">
+
+</head>
+
+<body>
+
+    <header>
+        <h1 style="display: flex; align-items: center; gap: 10px;">
+            <img src="icon-512.png" alt="Logo" width="32" height="32"
+                style="border-radius: 6px; border: 1px solid rgba(255,255,255,0.3);">
+            Blechverwaltung
+        </h1>
+    </header>
+
+
+    <div class="container">
+        <div class="tabs">
+            <button class="tab-btn active" onclick="switchTab('list', this)">📦 Lagerbestand (<span
+                    id="count-total">0</span>)</button>
+            <button class="tab-btn" onclick="switchTab('add', this)">➕ Blech erfassen / Messen</button>
+            <button class="tab-btn" onclick="switchTab('settings', this)">⚙️ Verwaltung & Export (<span
+                    id="count-low">0</span>)</button>
+        </div>
+
+        <!-- TAB 1: LAGERBESTAND -->
+        <div id="tab-list" class="card">
+            <div class="toolbar">
+                <input type="text" id="search" placeholder="Suche (Lagerort, Maße...)" oninput="renderTable()">
+                <select id="filter-material" onchange="renderTable()">
+                    <option value="">Alle Materialien</option>
+                </select>
+                <select id="filter-surface" onchange="renderTable()">
+                    <option value="">Alle Oberflächen</option>
+                </select>
+                <select id="filter-stock" onchange="renderTable()">
+                    <option value="all">Alle Bestände</option>
+                    <option value="low">Nur unter Mindestbestand</option>
+                </select>
+                <select id="mobile-sort" class="mobile-only-select" onchange="applyMobileSort(this.value)">
+                    <option value="">Sortieren nach...</option>
+                    <option value="material-asc">Material (A → Z)</option>
+                    <option value="material-desc">Material (Z → A)</option>
+                    <option value="format-asc">Dicke / Format (aufsteigend)</option>
+                    <option value="format-desc">Dicke / Format (absteigend)</option>
+                    <option value="location-asc">Lagerort (A → Z)</option>
+                    <option value="location-desc">Lagerort (Z → A)</option>
+                    <option value="quantity-asc">Stückzahl (wenig → viel)</option>
+                    <option value="quantity-desc">Stückzahl (viel → wenig)</option>
+                    <option value="weight-asc">Gewicht (leicht → schwer)</option>
+                    <option value="weight-desc">Gewicht (schwer → leicht)</option>
+                    <option value="status-asc">Status (Kritisch zuerst)</option>
+                    <option value="status-desc">Status (OK zuerst)</option>
+                </select>
+            </div>
+
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            <th class="sortable" onclick="toggleSort('material')">Material & Oberfläche <span
+                                    id="sort-material" class="sort-arrow">⇅</span></th>
+                            <th class="sortable" onclick="toggleSort('format')">Format (L×B×D mm) <span id="sort-format"
+                                    class="sort-arrow">⇅</span></th>
+                            <th class="sortable" onclick="toggleSort('location')">Lagerort <span id="sort-location"
+                                    class="sort-arrow">⇅</span></th>
+                            <th class="sortable" onclick="toggleSort('quantity')">Stückzahl <span id="sort-quantity"
+                                    class="sort-arrow">⇅</span></th>
+                            <th class="sortable" onclick="toggleSort('weight')">Gesamtgewicht <span id="sort-weight"
+                                    class="sort-arrow">⇅</span></th>
+                            <th class="sortable" onclick="toggleSort('status')">Status <span id="sort-status"
+                                    class="sort-arrow">⇅</span></th>
+                            <th>Aktion</th>
+                        </tr>
+                    </thead>
+                    <tbody id="inventory-body"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- TAB 2: NEUES BLECH / STAPELMESSUNG -->
+        <div id="tab-add" class="card hidden">
+            <h2 class="section-title">Blechpaket erfassen</h2>
+
+            <div class="format-presets" id="add-format-presets"></div>
+
+            <form id="sheet-form" onsubmit="saveSheet(event)">
+                <div class="grid">
+                    <div>
+                        <label for="material">Material</label>
+                        <select id="material" required onchange="calculateFromStack()"></select>
+                    </div>
+                    <div>
+                        <label for="surface">Oberfläche</label>
+                        <select id="surface" required></select>
+                    </div>
+                    <div>
+                        <label for="length">Länge (mm)</label>
+                        <input type="number" id="length" value="2000" min="1" step="1" required>
+                    </div>
+                    <div>
+                        <label for="width">Breite (mm)</label>
+                        <input type="number" id="width" value="1000" min="1" step="1" required>
+                    </div>
+                    <div>
+                        <label for="thickness">Blechdicke (mm)</label>
+                        <input type="number" id="thickness" value="2.0" min="0.1" step="0.05" required
+                            oninput="calculateFromStack()">
+                    </div>
+                    <div>
+                        <label for="location">Lagerort / Fach</label>
+                        <input type="text" id="location" placeholder="z.B. Regal A / Fach 3">
+                    </div>
+                    <div>
+                        <label for="minStock">Mindestbestand (Stück)</label>
+                        <input type="number" id="minStock" value="5" min="0" step="1">
+                    </div>
+                </div>
+
+                <!-- STAPELHÖHEN-RECHNER -->
+                <div class="calc-box">
+                    <h3>📏 Stückzahl über Pakethöhe ermitteln (optional)</h3>
+                    <div class="grid">
+                        <div>
+                            <label for="stackHeight">Gemessene Gesamthöhe (mm)</label>
+                            <input type="number" id="stackHeight" placeholder="z.B. 42.5" step="0.1"
+                                oninput="calculateFromStack()">
+                        </div>
+                        <div>
+                            <label for="foilOffset">Abzug pro Blech (Folie/Luft in mm)</label>
+                            <input type="number" id="foilOffset" value="0.00" step="0.01"
+                                oninput="calculateFromStack()">
+                        </div>
+                        <div>
+                            <label for="quantity">Ermittelte / Manuelle Stückzahl</label>
+                            <input type="number" id="quantity" value="1" min="0" step="1" required
+                                class="qty-highlight">
+                        </div>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-primary">💾 Im Bestand speichern</button>
+            </form>
+        </div>
+
+        <!-- TAB 3: EINSTELLUNGEN (EXPORTE, BESTELLLISTE & STAMMDATEN) -->
+        <div id="tab-settings" class="hidden">
+
+            <!-- BEREICH 1: DATENAUSTAUSCH & EXPORTE -->
+            <div class="card">
+                <h2 class="section-title">📤 Datenaustausch & Exporte</h2>
+                <p class="muted-text">Sichere deinen Bestand als JSON-Datei für den Abgleich zwischen Smartphone und PC
+                    oder versende eine Übersicht.</p>
+                <div class="export-grid">
+                    <button class="btn btn-outline" onclick="exportJSON()">💾 JSON Export (Sicherung)</button>
+                    <button class="btn btn-outline" onclick="document.getElementById('json-import').click()">📂 JSON
+                        Import (Laden)</button>
+                    <input type="file" id="json-import" accept=".json" class="hidden" onchange="importJSON(event)">
+                    <button class="btn btn-outline" onclick="exportEmail()">✉️ Bestand per E-Mail</button>
+                    <button class="btn btn-outline" onclick="exportCSV()">📊 CSV / Excel Export</button>
+                </div>
+            </div>
+
+            <!-- BEREICH 2: BESTELLLISTE -->
+            <div class="card">
+                <div class="order-header">
+                    <h2 class="section-title-inline">🛒 Bestellvorschläge (unter Mindestbestand)</h2>
+                    <button class="btn btn-primary btn-auto" onclick="exportOrderEmail()">✉️ Bestellung per E-Mail
+                        senden</button>
+                </div>
+                <p class="muted-text">Hier erscheinen automatisch alle Bleche, deren aktueller Bestand unter dem
+                    definierten Mindestbestand liegt.</p>
+                <div id="order-list"></div>
+            </div>
+
+            <!-- BEREICH 3: STAMMDATEN -->
+            <div class="card">
+                <h2 class="section-title">🗂️ Stammdaten verwalten</h2>
+                <div class="settings-grid">
+                    <div>
+                        <h3>Materialien</h3>
+                        <form onsubmit="addMaterial(event)" class="inline-form">
+                            <input type="text" id="new-mat-name" placeholder="Name (z.B. Stahl DC01)" required>
+                            <input type="number" id="new-mat-density" placeholder="Dichte (g/cm³)" step="0.01"
+                                value="7.85" required>
+                            <button type="submit" class="btn btn-primary btn-auto">+</button>
+                        </form>
+                        <ul id="materials-list" class="item-list"></ul>
+                    </div>
+
+                    <div>
+                        <h3>Oberflächen</h3>
+                        <form onsubmit="addSurface(event)" class="inline-form">
+                            <input type="text" id="new-surf-name" placeholder="Oberfläche (z.B. verzinkt)" required>
+                            <button type="submit" class="btn btn-primary btn-auto">+</button>
+                        </form>
+                        <ul id="surfaces-list" class="item-list"></ul>
+                    </div>
+
+                    <div>
+                        <h3>Blechformate</h3>
+                        <form onsubmit="addFormat(event)" class="inline-form">
+                            <input type="text" id="new-fmt-name" placeholder="Name (z.B. Klein)" required>
+                            <input type="number" id="new-fmt-length" placeholder="Länge" min="1" step="1" required>
+                            <input type="number" id="new-fmt-width" placeholder="Breite" min="1" step="1" required>
+                            <button type="submit" class="btn btn-primary btn-auto">+</button>
+                        </form>
+                        <ul id="formats-list" class="item-list"></ul>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- MODAL: POSITION BEARBEITEN -->
+    <div id="edit-modal" class="modal-backdrop hidden" onclick="closeEditModalOnBackdrop(event)">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>✏️ Blechposition bearbeiten</h2>
+                <button type="button" class="btn btn-outline btn-sm" onclick="closeEditModal()">✕</button>
+            </div>
+
+            <div class="format-presets" id="edit-format-presets"></div>
+
+            <form id="edit-form" onsubmit="updateSheet(event)">
+                <input type="hidden" id="edit-id">
+                <div class="grid">
+                    <div>
+                        <label for="edit-material">Material</label>
+                        <select id="edit-material" required></select>
+                    </div>
+                    <div>
+                        <label for="edit-surface">Oberfläche</label>
+                        <select id="edit-surface" required></select>
+                    </div>
+                    <div>
+                        <label for="edit-length">Länge (mm)</label>
+                        <input type="number" id="edit-length" min="1" step="1" required>
+                    </div>
+                    <div>
+                        <label for="edit-width">Breite (mm)</label>
+                        <input type="number" id="edit-width" min="1" step="1" required>
+                    </div>
+                    <div>
+                        <label for="edit-thickness">Blechdicke (mm)</label>
+                        <input type="number" id="edit-thickness" min="0.1" step="0.05" required
+                            oninput="calculateEditFromStack()">
+                    </div>
+                    <div>
+                        <label for="edit-location">Lagerort / Fach</label>
+                        <input type="text" id="edit-location">
+                    </div>
+                    <div>
+                        <label for="edit-minStock">Mindestbestand (Stück)</label>
+                        <input type="number" id="edit-minStock" min="0" step="1">
+                    </div>
+                </div>
+
+                <div class="calc-box">
+                    <h3>📏 Bestand neu einmessen (optional)</h3>
+                    <div class="grid">
+                        <div>
+                            <label for="edit-stackHeight">Gemessene Höhe (mm)</label>
+                            <input type="number" id="edit-stackHeight" placeholder="z.B. 30.0" step="0.1"
+                                oninput="calculateEditFromStack()">
+                        </div>
+                        <div>
+                            <label for="edit-foilOffset">Abzug pro Blech (mm)</label>
+                            <input type="number" id="edit-foilOffset" value="0.00" step="0.01"
+                                oninput="calculateEditFromStack()">
+                        </div>
+                        <div>
+                            <label for="edit-quantity">Aktuelle Stückzahl</label>
+                            <input type="number" id="edit-quantity" min="0" step="1" required class="qty-highlight">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-outline" onclick="closeEditModal()">Abbrechen</button>
+                    <button type="submit" class="btn btn-primary btn-auto">💾 Änderungen speichern</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
